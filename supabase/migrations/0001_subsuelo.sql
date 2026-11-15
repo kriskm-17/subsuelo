@@ -94,7 +94,7 @@ create policy "fouilles : bilan des siennes"   on public.excavations for update 
 
 -- Les colonnes qu'une personne ne doit jamais pouvoir changer d'elle-même.
 revoke update on public.excavations from authenticated;
-grant update (input_tokens, output_tokens, kept, dropped) on public.excavations to authenticated;
+grant update (model, input_tokens, output_tokens, kept, dropped) on public.excavations to authenticated;
 revoke update on public.profiles from authenticated;
 grant update (locale, depth, seeds, last_request, updated_at) on public.profiles to authenticated;
 

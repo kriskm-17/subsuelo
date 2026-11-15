@@ -1,10 +1,11 @@
-// Cœur de POST /api/excavar, séparé de la route pour pouvoir le tester sans Supabase ni Anthropic.
+// Cœur de POST /api/excavar, séparé de la route pour pouvoir le tester sans base ni moteurs réels.
 //
 // Étapes : identifier la personne → vérifier son quota → lire son profil dans la base →
-// demander les chansons à Claude en streaming → vérifier chacune dans Deezer → écarter
+// demander les chansons à la cascade de moteurs → vérifier chacune dans Deezer → écarter
 // celles que la communauté rejette → les renvoyer une par une → noter le bilan.
 import { buildPrompt, cleanRequest, makeLineParser, TRACKS_KEPT } from "./motor.ts";
 import { verifyTrack } from "./deezer.ts";
+import { EngineError, enginesFromEnv, streamEngine } from "./engines.ts";
 import { type DigEvent, type Track, trackKey } from "./tracks.ts";
 import type { Store } from "./store.ts";
 
@@ -40,7 +41,8 @@ export async function excavar(request: Request, deps: Deps): Promise<Response> {
   const { user, store, env } = deps;
   const fetchImpl = deps.fetch ?? (fetch as FetchLike);
 
-  if (!env.ANTHROPIC_API_KEY) return json(500, "config", "ANTHROPIC_API_KEY");
+  const engines = enginesFromEnv(env);
+  if (!engines.length) return json(500, "config", "aucun moteur configuré");
   if (!user) return json(401, "auth", "");
 
   let input;
@@ -71,8 +73,9 @@ export async function excavar(request: Request, deps: Deps): Promise<Response> {
     return json(400, "empty", "");
   }
 
-  const model = env.SUBSUELO_MODELE || "claude-sonnet-5-5";
-  const logId = await store.logStart({ user_id: user.id, mode: input.mode, depth: input.depth, locale: input.locale, model }).catch(() => null);
+  const logId = await store
+    .logStart({ user_id: user.id, mode: input.mode, depth: input.depth, locale: input.locale, model: "cascade" })
+    .catch(() => null);
   if (logId === null) return json(503, "db", "");
 
   // Tout ce qui est déjà vu ou voté est écarté ici, même si le modèle insiste.
@@ -137,61 +140,49 @@ export async function excavar(request: Request, deps: Deps): Promise<Response> {
         );
       };
 
+      // La cascade : on essaie chaque moteur dans l'ordre. On passe au suivant si celui-ci
+      // refuse (quota, clé, panne) ou ne propose aucune chanson lisible. Une fois qu'un moteur
+      // a commencé à livrer des chansons, on reste avec lui pour ne pas mélanger deux listes.
+      const prompt = buildPrompt(input, profile);
+      let served = "";
+      let allExhausted = true;
       try {
-        const res = await fetchImpl("https://api.anthropic.com/v1/messages", {
-          method: "POST",
-          signal: request.signal,
-          headers: {
-            "x-api-key": env.ANTHROPIC_API_KEY!,
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            model,
-            max_tokens: 3000,
-            stream: true,
-            messages: [{ role: "user", content: buildPrompt(input, profile) }],
-          }),
-        });
-        if (!res.ok || !res.body) {
-          const code = res.status === 429 || res.status === 529 ? "busy" : res.status === 401 ? "config" : "engine";
-          send({ type: "error", code, message: String(res.status) });
-          return;
-        }
-
-        const parser = makeLineParser(handle);
-        const reader = res.body.getReader();
-        const dec = new TextDecoder();
-        let buf = "";
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n");
-          buf = lines.pop() ?? "";
-          for (const line of lines) {
-            if (!line.startsWith("data:")) continue;
-            let ev: any;
-            try {
-              ev = JSON.parse(line.slice(5).trim());
-            } catch {
-              continue;
+        for (const engine of engines) {
+          let parsed = 0;
+          const parser = makeLineParser((t) => {
+            parsed++;
+            handle(t);
+          });
+          try {
+            for await (const chunk of streamEngine(engine, prompt, usage, { fetchImpl, signal: request.signal })) parser.push(chunk);
+            parser.end();
+          } catch (err) {
+            if (request.signal?.aborted) throw err;
+            if (!(err instanceof EngineError) || err.kind !== "exhausted") allExhausted = false;
+            parser.end();
+            if (parsed > 0) {
+              // Coupé en route : on garde ce qui est sorti
+              served = engine.label;
+              send({ type: "error", code: "engine", message: "partial" });
+              break;
             }
-            if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") parser.push(ev.delta.text);
-            else if (ev.type === "message_start") usage.input_tokens = ev.message?.usage?.input_tokens ?? 0;
-            else if (ev.type === "message_delta") usage.output_tokens = ev.usage?.output_tokens ?? usage.output_tokens;
-            else if (ev.type === "error") send({ type: "error", code: "engine", message: "stream" });
+            continue;
           }
+          if (parsed > 0) {
+            served = engine.label;
+            break;
+          }
+          allExhausted = false; // a répondu, mais rien de lisible : on essaie le suivant
         }
-        parser.end();
         await Promise.all(tasks);
+        if (!served) send({ type: "error", code: allExhausted ? "exhausted" : "engine", message: "" });
         send({ type: "done", ...stats });
       } catch {
         if (!request.signal?.aborted) send({ type: "error", code: "network", message: "" });
       } finally {
         await Promise.all([
           store.markShown(user.id, emitted).catch(() => {}),
-          store.logEnd(logId, { ...usage, kept: stats.kept, dropped: stats.dropped }).catch(() => {}),
+          store.logEnd(logId, { model: served || "aucun", ...usage, kept: stats.kept, dropped: stats.dropped }).catch(() => {}),
         ]);
         try {
           controller.close();

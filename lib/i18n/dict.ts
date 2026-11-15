@@ -92,6 +92,7 @@ const es = {
     db: "La base de datos no respondió. Volvé a intentar en un momento.",
     empty: "Contale al mostrador qué buscás o añadí una semilla.",
     busy: "El motor está ocupado en este momento. Volvé a intentar en un minuto.",
+    exhausted: "Los motores gratuitos de Subsuelo ya no dan más por hoy. Volvé mañana: las cajas se recargan cada día.",
     engine: "El motor tuvo un problema. Volvé a intentar.",
     network: "Se cortó la conexión. Revisá tu internet y volvé a intentar.",
     offline: "Subsuelo todavía no está conectado a su base de datos.",
@@ -122,7 +123,7 @@ const es = {
   accError: "Ese enlace ya no sirve. Pedí uno nuevo.",
   accFail: "No pude mandar el correo. Revisá la dirección y volvé a intentar.",
   credits: "Fragmentos de audio y verificación del catálogo:",
-  creditsEngine: "Recomendaciones: Claude, de Anthropic",
+  creditsEngine: "Recomendaciones: modelos de IA gratuitos",
   language: "Idioma",
 };
 
@@ -218,6 +219,7 @@ const fr: Dict = {
     db: "La base de données n'a pas répondu. Réessaie dans un instant.",
     empty: "Dis au comptoir ce que tu cherches ou ajoute une graine.",
     busy: "Le moteur est occupé en ce moment. Réessaie dans une minute.",
+    exhausted: "Les moteurs gratuits de Subsuelo sont à bout pour aujourd'hui. Reviens demain : les bacs se remplissent chaque jour.",
     engine: "Le moteur a eu un problème. Réessaie.",
     network: "La connexion a coupé. Vérifie ton internet et réessaie.",
     offline: "Subsuelo n'est pas encore relié à sa base de données.",
@@ -248,7 +250,7 @@ const fr: Dict = {
   accError: "Ce lien ne fonctionne plus. Demandes-en un nouveau.",
   accFail: "Je n'ai pas pu envoyer le courriel. Vérifie l'adresse et réessaie.",
   credits: "Extraits audio et vérification du catalogue :",
-  creditsEngine: "Recommandations : Claude, d'Anthropic",
+  creditsEngine: "Recommandations : modèles d’IA gratuits",
   language: "Langue",
 };
 
@@ -342,6 +344,7 @@ const en: Dict = {
     db: "The database didn't answer. Try again in a moment.",
     empty: "Tell the counter what you're after, or add a seed.",
     busy: "The engine is busy right now. Try again in a minute.",
+    exhausted: "Subsuelo's free engines are tapped out for today. Come back tomorrow: the crates refill every day.",
     engine: "The engine hit a problem. Try again.",
     network: "The connection dropped. Check your internet and try again.",
     offline: "Subsuelo isn't connected to its database yet.",
@@ -372,7 +375,7 @@ const en: Dict = {
   accError: "That link no longer works. Ask for a new one.",
   accFail: "I couldn't send the email. Check the address and try again.",
   credits: "Audio clips and catalog checks:",
-  creditsEngine: "Recommendations: Claude, by Anthropic",
+  creditsEngine: "Recommendations: free AI models",
   language: "Language",
 };
 

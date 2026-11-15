@@ -7,7 +7,7 @@ export interface Store {
   countSince(userId: string, sinceIso: string): Promise<number>;
   loadProfile(userId: string): Promise<Profile>;
   logStart(row: { user_id: string; mode: string; depth: number; locale: string; model: string }): Promise<number | null>;
-  logEnd(id: number, patch: { input_tokens: number; output_tokens: number; kept: number; dropped: number }): Promise<void>;
+  logEnd(id: number, patch: { model: string; input_tokens: number; output_tokens: number; kept: number; dropped: number }): Promise<void>;
   community(keys: string[]): Promise<Map<string, { likes: number; dislikes: number }>>;
   markShown(userId: string, keys: string[]): Promise<void>;
 }
