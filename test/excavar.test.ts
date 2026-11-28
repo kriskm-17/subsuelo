@@ -110,9 +110,9 @@ test("flux normal : vérifie, filtre, écarte et note le bilan", async () => {
   assert.equal(done.repeated, 2, "la déjà vue et le doublon sont filtrés");
   assert.equal(done.disliked, 1, "le disque rejeté par la communauté ne sort pas");
   assert.equal(log.shown.length, 3, "les disques montrés sont notés comme vus");
-  assert.deepEqual(log.ended, { model: "groq:openai/gpt-oss-120b", input_tokens: 2100, output_tokens: 1180, kept: 3, dropped: 1 });
-  assert.deepEqual(log.called, ["groq"], "le premier moteur suffit");
-  assert.equal(log.body.reasoning_effort, "low", "gpt-oss réfléchit peu pour économiser le quota");
+  assert.deepEqual(log.ended, { model: "gemini:gemini-flash-lite-latest", input_tokens: 2100, output_tokens: 1180, kept: 3, dropped: 1 });
+  assert.deepEqual(log.called, ["gemini"], "le premier moteur suffit");
+  assert.equal(log.body.reasoning_effort, "low", "Gemini réfléchit peu pour économiser le quota");
   assert.match(log.prompt, /algo andino/);
   assert.match(log.prompt, /Los Destellos – Chicha \(3\)/, "le filtrage collaboratif arrive au modèle");
   assert.match(log.prompt, /francés/, "la langue demandée arrive au modèle");
@@ -185,20 +185,20 @@ test("correspondance des titres et artistes", () => {
   assert.ok(!artistMatches("Los Mirlos", "Los Destellos"));
 });
 
-test("cascade : Groq à court de quota → Gemini prend le relais", async () => {
-  const { deps, log } = setup({}, { engines: { groq: "quota" } });
+test("cascade : Gemini à court de quota → Groq prend le relais", async () => {
+  const { deps, log } = setup({}, { engines: { gemini: "quota" } });
   const out = await lines(await excavar(req({ request: "x" }), deps));
   assert.equal(out.filter((l) => l.type === "track").length, 3);
-  assert.deepEqual(log.called, ["groq", "gemini"]);
-  assert.equal(log.ended.model, "gemini:gemini-flash-lite-latest");
-  assert.equal(log.body.model, "gemini-flash-lite-latest", "chaque moteur reçoit son propre modèle");
+  assert.deepEqual(log.called, ["gemini", "groq"]);
+  assert.equal(log.ended.model, "groq:openai/gpt-oss-120b");
+  assert.equal(log.body.model, "openai/gpt-oss-120b", "chaque moteur reçoit son propre modèle");
 });
 
 test("cascade : réponse illisible ou panne → moteur suivant", async () => {
-  const { deps, log } = setup({}, { engines: { groq: "garbage", gemini: "down" } });
+  const { deps, log } = setup({}, { engines: { gemini: "garbage", groq: "down" } });
   const out = await lines(await excavar(req({ request: "x" }), deps));
   assert.equal(out.filter((l) => l.type === "track").length, 3);
-  assert.deepEqual(log.called, ["groq", "gemini", "openrouter"]);
+  assert.deepEqual(log.called, ["gemini", "groq", "openrouter"]);
 });
 
 test("cascade : tous à court de quota → message « reviens demain »", async () => {

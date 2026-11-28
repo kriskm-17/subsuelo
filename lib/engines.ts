@@ -1,7 +1,7 @@
 // La cascade de moteurs : une liste ordonnée de fournisseurs de modèles.
 // Si l'un a épuisé son quota, n'est pas configuré ou ne répond pas, on passe au suivant.
 //
-// L'ordre se règle avec la variable SUBSUELO_MOTEURS, par exemple « groq,gemini,openrouter,mistral ».
+// L'ordre se règle avec la variable SUBSUELO_MOTEURS, par exemple « gemini,groq,openrouter,mistral ».
 // Chaque moteur n'est utilisé que si sa clé existe. Le modèle de chacun se change avec
 // SUBSUELO_MODELE_<NOM> (ex. SUBSUELO_MODELE_GROQ), sans toucher au code.
 
@@ -62,7 +62,8 @@ export const ENGINES: Record<string, EngineDef> = {
   },
 };
 
-export const DEFAULT_ORDER = "groq,gemini,openrouter,mistral";
+// Par défaut : qualité et capacité d'abord (Gemini), puis Groq, qui n'entraîne pas sur les données.
+export const DEFAULT_ORDER = "gemini,groq,openrouter,mistral";
 
 export interface ReadyEngine {
   def: EngineDef;

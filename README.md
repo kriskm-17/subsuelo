@@ -6,7 +6,7 @@ Interface en espagnol, français et anglais.
 
 ## Ce que fait cette version
 
-- **Recommandations par une cascade de moteurs gratuits** (Groq → Gemini → OpenRouter → Mistral), en streaming : les disques arrivent un par un. Si un moteur a épuisé son quota du jour, le suivant prend le relais sans que personne ne le remarque. Claude est prêt à être ajouté, mais désactivé.
+- **Recommandations par une cascade de moteurs gratuits** (Gemini → Groq → OpenRouter → Mistral), en streaming : les disques arrivent un par un. Si un moteur a épuisé son quota du jour, le suivant prend le relais sans que personne ne le remarque. Claude est prêt à être ajouté, mais désactivé.
 - **Chaque chanson est vérifiée** dans le catalogue de Deezer avant d'être montrée. Les chansons inventées ou mal attribuées sont écartées.
 - **Extrait de 30 secondes** pour chaque disque, directement dans la caisse.
 - **Comptes sans friction** : chaque visiteur reçoit une session anonyme, sans inscription. Il peut ensuite garder sa pile avec son courriel et la retrouver sur tous ses appareils.
@@ -116,7 +116,7 @@ npm run build     # compile comme en production
 
 | Variable | Par défaut | Effet |
 |---|---|---|
-| `SUBSUELO_MOTEURS` | `groq,gemini,openrouter,mistral` | Ordre de la cascade. Un moteur sans clé est sauté. |
+| `SUBSUELO_MOTEURS` | `gemini,groq,openrouter,mistral` | Ordre de la cascade. Un moteur sans clé est sauté. |
 | `SUBSUELO_MODELE_GROQ` | `openai/gpt-oss-120b` | Modèle utilisé chez Groq |
 | `SUBSUELO_MODELE_GEMINI` | `gemini-flash-lite-latest` | Modèle utilisé chez Gemini |
 | `SUBSUELO_MODELE_OPENROUTER` | `google/gemma-4-31b-it:free` | Modèle gratuit utilisé chez OpenRouter (son nom finit par `:free`) |
@@ -129,7 +129,7 @@ Si un fournisseur retire un modèle, ce moteur échoue et la cascade passe au su
 
 ### Ajouter Claude plus tard (payant)
 
-Claude connaît mieux la musique rare que les modèles gratuits. Pour l'ajouter en dernier recours : crée une clé sur [console.anthropic.com](https://console.anthropic.com) (avec un plafond de dépense mensuel), ajoute `ANTHROPIC_API_KEY` dans Vercel et mets `groq,gemini,openrouter,mistral,claude` dans `SUBSUELO_MOTEURS`. Il utilise Haiku 5.5 par défaut, environ 1 USD par tranche de 1 000 bacs ; `SUBSUELO_MODELE_CLAUDE=claude-sonnet-5-5` donne la meilleure qualité pour environ 20 USD par 1 000 bacs.
+Claude connaît mieux la musique rare que les modèles gratuits. Pour l'ajouter en dernier recours : crée une clé sur [console.anthropic.com](https://console.anthropic.com) (avec un plafond de dépense mensuel), ajoute `ANTHROPIC_API_KEY` dans Vercel et mets `gemini,groq,openrouter,mistral,claude` dans `SUBSUELO_MOTEURS`. Il utilise Haiku 5.5 par défaut, environ 1 USD par tranche de 1 000 bacs ; `SUBSUELO_MODELE_CLAUDE=claude-sonnet-5-5` donne la meilleure qualité pour environ 20 USD par 1 000 bacs.
 
 ## Suivre la cascade
 
