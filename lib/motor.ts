@@ -50,7 +50,8 @@ export interface Profile {
 export const TRACKS_ASKED = 10; // on en demande 10 pour en garder ~8 après vérification
 export const TRACKS_KEPT = 8;
 
-export function buildPrompt(r: DigRequest, p: Profile): string {
+// alsoAvoid : pour la deuxième tournée, les chansons déjà proposées dans cette même caisse.
+export function buildPrompt(r: DigRequest, p: Profile, alsoAvoid: string[] = []): string {
   const lvl = LEVELS[r.depth - 1];
   const extra =
     r.mode === "deeper"
@@ -72,14 +73,14 @@ SE LLEVÓ (le gustaron): ${list(p.liked)}
 DEVOLVIÓ (no le gustaron): ${list(p.disliked)}
 PASÓ DE LARGO sin votar (señal negativa débil): ${list(p.skipped)}
 OYENTES CON GUSTOS PARECIDOS TAMBIÉN SE LLEVARON (cuántos, entre paréntesis): ${kindred}
-YA MOSTRADAS (no repetir): ${list(p.shown.slice(0, 80))}
+YA MOSTRADAS (no repetir): ${list(p.shown.slice(0, 80))}${alsoAvoid.length ? `\nYA PROPUESTAS EN ESTA CAJA (no repetir; buscá otras distintas, que estas no se pudieron usar o ya salieron): ${alsoAvoid.join("; ")}` : ""}
 PROFUNDIDAD: caja ${r.depth} de 5 (${lvl[0]}: ${lvl[1]})${extra}
 
 Cómo razonar:
 1. Inferí qué rasgos concretos comparten las semillas y lo que se llevó (instrumentación, tempo, textura, época, escena, producción, emoción), y qué rasgos explican lo que devolvió.
 2. Combiná esos rasgos con el pedido. El pedido manda sobre el perfil cuando choquen.
 3. Lo que se llevaron oyentes parecidos es una pista valiosa, no una orden: usalo si encaja con el pedido, y podés recomendar esas canciones directamente.
-4. Elegí ${TRACKS_ASKED} canciones de artistas distintos, cerca de la caja pedida (nada por debajo de la caja ${Math.max(1, r.depth - 1)}). Evitá los hits obvios del género. Variá países y décadas cuando tenga sentido.
+4. Elegí ${TRACKS_ASKED} canciones de ${TRACKS_ASKED} artistas distintos (nunca dos del mismo artista), cerca de la caja pedida (nada por debajo de la caja ${Math.max(1, r.depth - 1)}). Evitá los hits obvios del género. Variá países y décadas cuando tenga sentido.
 5. Recomendá solo canciones reales cuya existencia y autoría conozcas con seguridad. Escribí título y artista exactamente como figuran en los lanzamientos oficiales, porque cada canción se verifica contra un catálogo. Si dudás de un título exacto, elegí otra. Nunca inventes. Si no sabés el año con certeza, dejá "year" vacío.
 6. Ordená las canciones para que la primera enganche y haya contraste entre discos seguidos.
 

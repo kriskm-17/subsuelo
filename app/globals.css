@@ -186,3 +186,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
   .bagbtn{padding:7px 11px}
 }
 .bag ~ .toast{bottom:calc(132px + env(safe-area-inset-bottom,0px))}
+/* Badge « Apple Music » à côté de l'extrait Apple (exigé par Apple) */
+.store-badge{display:inline-flex;align-items:center;gap:6px;background:#000;color:#fff;border-radius:8px;padding:8px 13px;font:600 13.5px/1 var(--body);text-decoration:none;border:1px solid #000}
+.store-badge:hover{filter:brightness(1.25)}

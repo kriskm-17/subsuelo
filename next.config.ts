@@ -9,7 +9,7 @@ const csp = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
-  "media-src 'self' https://*.dzcdn.net",
+  "media-src 'self' https://*.dzcdn.net https://*.apple.com",
   `connect-src 'self' ${supabase} ${supabase.replace("https://", "wss://")}`.trim(),
   "frame-ancestors 'none'",
   "base-uri 'self'",

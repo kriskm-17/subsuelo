@@ -1,18 +1,50 @@
 // Tout ce que le moteur lit ou écrit dans Supabase, derrière une petite interface :
 // la route réelle utilise supabaseStore, les tests utilisent une version en mémoire.
+//
+// Deux clients : « db » agit au nom de la personne (ses règles de sécurité s'appliquent) ;
+// « admin » est le serveur lui-même (clé service_role) et sert uniquement à écrire
+// le catalogue vérifié et la liste des disques montrés, que personne d'autre ne peut toucher.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Profile } from "./motor.ts";
+import type { CatalogHit } from "./catalog.ts";
+
+export interface CatalogRow {
+  track_key: string;
+  found: boolean;
+  title?: string;
+  artist?: string;
+  album?: string;
+  year?: string;
+  source?: string;
+  preview?: string;
+  link?: string;
+  popularity?: number | null;
+  depth?: number | null;
+  depth_measured?: boolean;
+  checked_at?: string;
+}
 
 export interface Store {
   countSince(userId: string, sinceIso: string): Promise<number>;
   loadProfile(userId: string): Promise<Profile>;
   logStart(row: { user_id: string; mode: string; depth: number; locale: string; model: string }): Promise<number | null>;
   logEnd(id: number, patch: { model: string; input_tokens: number; output_tokens: number; kept: number; dropped: number }): Promise<void>;
-  community(keys: string[]): Promise<Map<string, { likes: number; dislikes: number }>>;
+  community(keys: string[]): Promise<Map<string, { likes: number; dislikes: number; listeners: number }>>;
   markShown(userId: string, keys: string[]): Promise<void>;
+  catalogGet(key: string): Promise<CatalogRow | null>;
+  catalogPut(row: CatalogRow): Promise<void>;
 }
 
-export function supabaseStore(db: SupabaseClient): Store {
+export const rowToHit = (r: CatalogRow): CatalogHit => ({
+  source: (r.source || "deezer") as CatalogHit["source"],
+  album: r.album ?? "",
+  year: r.year ?? "",
+  preview: r.preview ?? "",
+  link: r.link ?? "",
+  popularity: r.popularity ?? null,
+});
+
+export function supabaseStore(db: SupabaseClient, admin: SupabaseClient): Store {
   return {
     async countSince(userId, sinceIso) {
       const { count, error } = await db
@@ -55,22 +87,31 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async community(keys) {
-      const out = new Map<string, { likes: number; dislikes: number }>();
+      const out = new Map<string, { likes: number; dislikes: number; listeners: number }>();
       if (!keys.length) return out;
       const { data, error } = await db.rpc("community_signal", { keys });
       if (error) return out;
-      for (const r of (data ?? []) as { track_key: string; likes: number; dislikes: number }[]) {
-        out.set(r.track_key, { likes: r.likes, dislikes: r.dislikes });
+      for (const r of (data ?? []) as { track_key: string; likes: number; dislikes: number; listeners: number }[]) {
+        out.set(r.track_key, { likes: Number(r.likes), dislikes: Number(r.dislikes), listeners: r.listeners });
       }
       return out;
     },
 
     async markShown(userId, keys) {
       if (!keys.length) return;
-      await db.from("shown").upsert(
+      await admin.from("shown").upsert(
         keys.map((track_key) => ({ user_id: userId, track_key, shown_at: new Date().toISOString() })),
         { onConflict: "user_id,track_key" }
       );
+    },
+
+    async catalogGet(key) {
+      const { data } = await db.from("catalog").select("*").eq("track_key", key).maybeSingle();
+      return (data as CatalogRow | null) ?? null;
+    },
+
+    async catalogPut(row) {
+      await admin.from("catalog").upsert({ ...row, checked_at: new Date().toISOString() }, { onConflict: "track_key" });
     },
   };
 }

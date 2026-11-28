@@ -773,13 +773,27 @@ function RecordZone({
         <div className="sleeve">
           <Cover track={track} label={t.coverLabel(keyOf(track))} />
         </div>
-        <div className="sticker">
-          <b>C{d}</b>
+        <div className="sticker" title={track.depthMeasured ? t.depthMeasured : t.depthEstimated}>
+          <b>
+            {track.depthMeasured === false ? "≈" : ""}C{d}
+          </b>
           <small>{t.levels[d - 1][0]}</small>
         </div>
       </div>
     </div>
   );
+}
+
+const SOURCE_NAMES: Record<string, string> = { deezer: "Deezer", itunes: "Apple Music", musicbrainz: "MusicBrainz", discogs: "Discogs" };
+const OFFICIAL: Record<string, RegExp> = {
+  deezer: /^https:\/\/www\.deezer\.com\//,
+  itunes: /^https:\/\/(music|itunes)\.apple\.com\//,
+  musicbrainz: /^https:\/\/musicbrainz\.org\//,
+  discogs: /^https:\/\/www\.discogs\.com\//,
+};
+function officialLink(r: Track): [string, string] | null {
+  const s = r.source ?? (r.link?.includes("deezer.com") ? "deezer" : "");
+  return s && r.link && OFFICIAL[s]?.test(r.link) ? [SOURCE_NAMES[s], r.link] : null;
 }
 
 function Info({
@@ -808,9 +822,12 @@ function Info({
   onMoreLike: () => void;
 }) {
   const q = encodeURIComponent(`${r.artist} ${r.title}`);
+  // Lien officiel du catalogue qui a confirmé la chanson, puis recherches sur les autres plateformes
   const links: [string, string][] = [];
-  if (r.link && /^https:\/\/www\.deezer\.com\//.test(r.link)) links.push(["Deezer", r.link]);
+  const official = officialLink(r);
+  if (official && r.source !== "itunes") links.push(official);
   links.push(["YouTube", `https://www.youtube.com/results?search_query=${q}`], ["Spotify", `https://open.spotify.com/search/${q}`]);
+  const apple = r.source === "itunes" && official ? official[1] : null;
   return (
     <div className="info">
       <div className="pos">
@@ -828,8 +845,8 @@ function Info({
         {r.artist}
         <span> · {[r.year, r.country, r.genre].filter(Boolean).join(" · ")}</span>
         {r.verified === true && (
-          <span className="check" title={t.verifiedTitle(r.album ?? "")}>
-            {t.verified}
+          <span className="check" title={t.verifiedTitle(SOURCE_NAMES[r.source ?? "deezer"], r.album ?? "")}>
+            {t.verifiedOn(SOURCE_NAMES[r.source ?? "deezer"])}
           </span>
         )}
         {r.verified === false && (
@@ -851,6 +868,12 @@ function Info({
             <Icon name="play" />
             {playing ? t.pause : t.listen}
           </button>
+        )}
+        {apple && (
+          // Apple exige que ses extraits s'affichent à côté de son badge
+          <a className="store-badge" href={apple} target="_blank" rel="noopener" aria-label={t.appleMusic}>
+            {t.appleMusic}
+          </a>
         )}
         <button className="act back" type="button" aria-pressed={disliked} onClick={() => onDecide(-1)}>
           <Icon name="back" />

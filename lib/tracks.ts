@@ -16,6 +16,8 @@ export interface Track {
   bridge: string;
   // Ajoutés par le serveur après vérification
   verified?: boolean;
+  source?: "deezer" | "itunes" | "musicbrainz" | "discogs"; // catalogue qui l'a confirmée
+  depthMeasured?: boolean; // true : profondeur calculée ; false : estimée
   preview?: string;
   link?: string;
   album?: string;
@@ -41,7 +43,7 @@ export interface DigRequest {
 export type DigEvent =
   | { type: "track"; track: Track }
   | { type: "error"; code: string; message: string }
-  | { type: "done"; kept: number; dropped: number; repeated: number; disliked: number };
+  | { type: "done"; kept: number; dropped: number; repeated: number; disliked: number; shallow: number; rounds: number };
 
 export const keyOf = (t: { artist: string; title: string }) => `${t.artist} – ${t.title}`;
 

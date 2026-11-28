@@ -1,13 +1,18 @@
 // Cœur de POST /api/excavar, séparé de la route pour pouvoir le tester sans base ni moteurs réels.
 //
 // Étapes : identifier la personne → vérifier son quota → lire son profil dans la base →
-// demander les chansons à la cascade de moteurs → vérifier chacune dans Deezer → écarter
-// celles que la communauté rejette → les renvoyer une par une → noter le bilan.
+// demander les chansons à la cascade de moteurs → vérifier chacune (catalogue maison, puis
+// Deezer, Apple, MusicBrainz, Discogs) → mesurer sa profondeur → écarter celles que la
+// communauté rejette → les renvoyer une par une → compléter si la caisse est maigre.
 import { buildPrompt, cleanRequest, makeLineParser, TRACKS_KEPT } from "./motor.ts";
-import { verifyTrack } from "./deezer.ts";
+import { lookupTrack, measureDepth, thresholdsFromEnv, type Lookup } from "./catalog.ts";
 import { EngineError, enginesFromEnv, streamEngine } from "./engines.ts";
-import { type DigEvent, type Track, trackKey } from "./tracks.ts";
-import type { Store } from "./store.ts";
+import { type DigEvent, type Track, keyOf, norm, trackKey } from "./tracks.ts";
+import { rowToHit, type Store } from "./store.ts";
+
+const MIN_KEPT = 6; // en dessous, une deuxième tournée complète la caisse
+const FOUND_TTL = 60 * 86400_000; // une chanson trouvée reste valable 60 jours
+const MISSING_TTL = 14 * 86400_000; // une chanson introuvable n'est pas recherchée pendant 14 jours
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -86,6 +91,7 @@ export async function excavar(request: Request, deps: Deps): Promise<Response> {
   });
   if (input.anchor) exclude.add(trackKey(input.anchor));
   const strict = env.SUBSUELO_VERIFICATION !== "souple";
+  const thresholds = thresholdsFromEnv(env);
   const enc = new TextEncoder();
 
   const body = new ReadableStream<Uint8Array>({
@@ -95,87 +101,145 @@ export async function excavar(request: Request, deps: Deps): Promise<Response> {
           controller.enqueue(enc.encode(JSON.stringify(e) + "\n"));
         } catch {}
       };
-      const stats = { kept: 0, dropped: 0, repeated: 0, disliked: 0 };
+      const stats = { kept: 0, dropped: 0, repeated: 0, disliked: 0, shallow: 0, rounds: 0 };
       const usage = { input_tokens: 0, output_tokens: 0 };
-      const seen = new Set<string>();
+      const seen = new Set<string>(); // chansons déjà traitées dans cette caisse
+      const proposed: string[] = []; // pour la deuxième tournée : « ne repropose pas ça »
+      const artists = new Set<string>(); // un seul disque par artiste
       const emitted: string[] = [];
       const tasks: Promise<void>[] = [];
       const limit = limiter(4);
 
+      // Trouve la chanson : d'abord dans notre catalogue vérifié, sinon dans la cascade de catalogues.
+      const lookup = async (track: Track, k: string): Promise<Lookup> => {
+        const cached = await store.catalogGet(k).catch(() => null);
+        if (cached) {
+          const age = Date.now() - new Date(cached.checked_at ?? 0).getTime();
+          if (cached.found && age < FOUND_TTL) return { status: "found", hit: rowToHit(cached) };
+          if (!cached.found && age < MISSING_TTL) return { status: "missing" };
+        }
+        const res = await lookupTrack(track, { fetchImpl, signal: request.signal, env });
+        if (res.status === "found") {
+          const d = measureDepth(res.hit, track.depth, thresholds);
+          await store
+            .catalogPut({
+              track_key: k, found: true, title: track.title, artist: track.artist, album: res.hit.album,
+              year: res.hit.year || track.year, source: res.hit.source, preview: res.hit.preview, link: res.hit.link,
+              popularity: res.hit.popularity, depth: d.depth, depth_measured: d.measured,
+            })
+            .catch(() => {});
+        } else if (res.status === "missing") {
+          await store.catalogPut({ track_key: k, found: false, title: track.title, artist: track.artist }).catch(() => {});
+        }
+        return res;
+      };
+
       const handle = (track: Track) => {
         const k = trackKey(track);
-        if (exclude.has(k) || seen.has(k)) {
+        const a = norm(track.artist);
+        if (exclude.has(k) || seen.has(k) || artists.has(a)) {
           stats.repeated++;
           return;
         }
         seen.add(k);
+        artists.add(a);
+        proposed.push(keyOf(track));
+        const release = () => {
+          artists.delete(a); // l'artiste redevient disponible si ce disque tombe
+        };
         tasks.push(
           limit(async () => {
-            if (stats.kept >= TRACKS_KEPT) return;
-            let v;
+            if (stats.kept >= TRACKS_KEPT) return release();
+            let res: Lookup;
             try {
-              v = await verifyTrack(track, { fetchImpl, signal: request.signal });
+              res = await lookup(track, k);
             } catch {
-              if (strict) {
-                stats.dropped++;
-                return;
-              }
-              v = { verified: false as const };
+              res = { status: "unknown" };
             }
-            if (!v) {
+            let out: Track;
+            if (res.status === "found") {
+              const d = measureDepth(res.hit, track.depth, thresholds);
+              // Trop connu pour la caisse demandée : la promesse de profondeur, c'est du sérieux
+              if (d.measured && d.depth < input.depth - 1) {
+                stats.shallow++;
+                return release();
+              }
+              out = {
+                ...track,
+                year: track.year || res.hit.year,
+                depth: d.depth,
+                depthMeasured: d.measured,
+                verified: true,
+                source: res.hit.source,
+                preview: res.hit.preview,
+                link: res.hit.link,
+                album: res.hit.album,
+              };
+            } else if (res.status === "unknown" && !strict) {
+              out = { ...track, verified: false, depthMeasured: false };
+            } else {
               stats.dropped++;
-              return;
+              return release();
             }
             // La communauté a tranché : un disque largement rendu ne ressort plus.
             const c = (await store.community([k]).catch(() => new Map())).get(k);
             if (c && c.dislikes >= 4 && c.dislikes > 3 * c.likes) {
               stats.disliked++;
-              return;
+              return release();
             }
-            if (stats.kept >= TRACKS_KEPT) return;
+            if (stats.kept >= TRACKS_KEPT) return release();
             stats.kept++;
             emitted.push(k);
-            send({ type: "track", track: { ...track, ...v, listeners: c?.likes ?? 0 } });
+            send({ type: "track", track: { ...out, listeners: c?.listeners ?? 0 } });
           })
         );
       };
 
-      // La cascade : on essaie chaque moteur dans l'ordre. On passe au suivant si celui-ci
-      // refuse (quota, clé, panne) ou ne propose aucune chanson lisible. Une fois qu'un moteur
-      // a commencé à livrer des chansons, on reste avec lui pour ne pas mélanger deux listes.
-      const prompt = buildPrompt(input, profile);
-      let served = "";
-      let allExhausted = true;
-      try {
+      // Une tournée = la cascade de moteurs. On passe au suivant si un moteur refuse (quota,
+      // clé, panne) ou ne propose rien de lisible. Dès qu'un moteur livre des chansons, on reste
+      // avec lui pour ne pas mélanger deux listes.
+      const round = async (prompt: string) => {
+        stats.rounds++;
+        let allExhausted = true;
         for (const engine of engines) {
           let parsed = 0;
+          const u = { input_tokens: 0, output_tokens: 0 };
           const parser = makeLineParser((t) => {
             parsed++;
             handle(t);
           });
           try {
-            for await (const chunk of streamEngine(engine, prompt, usage, { fetchImpl, signal: request.signal })) parser.push(chunk);
+            for await (const chunk of streamEngine(engine, prompt, u, { fetchImpl, signal: request.signal })) parser.push(chunk);
             parser.end();
           } catch (err) {
             if (request.signal?.aborted) throw err;
             if (!(err instanceof EngineError) || err.kind !== "exhausted") allExhausted = false;
             parser.end();
-            if (parsed > 0) {
-              // Coupé en route : on garde ce qui est sorti
-              served = engine.label;
-              send({ type: "error", code: "engine", message: "partial" });
-              break;
-            }
+            if (parsed > 0) return { served: engine.label, partial: true, allExhausted };
             continue;
+          } finally {
+            usage.input_tokens += u.input_tokens;
+            usage.output_tokens += u.output_tokens;
           }
-          if (parsed > 0) {
-            served = engine.label;
-            break;
-          }
-          allExhausted = false; // a répondu, mais rien de lisible : on essaie le suivant
+          if (parsed > 0) return { served: engine.label, partial: false, allExhausted };
+          allExhausted = false;
         }
+        return { served: "", partial: false, allExhausted };
+      };
+
+      let served = "";
+      try {
+        const first = await round(buildPrompt(input, profile));
+        served = first.served;
         await Promise.all(tasks);
-        if (!served) send({ type: "error", code: allExhausted ? "exhausted" : "engine", message: "" });
+        // Caisse trop maigre (doublons, inventions, trop connus) : une seule deuxième tournée.
+        if (served && stats.kept < MIN_KEPT && !request.signal?.aborted) {
+          const second = await round(buildPrompt(input, profile, proposed.slice(-40)));
+          if (second.served && second.served !== served) served = `${served}+${second.served}`;
+          await Promise.all(tasks);
+        }
+        if (!served) send({ type: "error", code: first.allExhausted ? "exhausted" : "engine", message: "" });
+        else if (first.partial && !stats.kept) send({ type: "error", code: "engine", message: "partial" });
         send({ type: "done", ...stats });
       } catch {
         if (!request.signal?.aborted) send({ type: "error", code: "network", message: "" });
